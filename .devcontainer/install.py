@@ -1,7 +1,6 @@
 """Fetch the No-Clone setup files and run the project's installer in Codespaces."""
 
 import fcntl
-import json
 import os
 from pathlib import Path
 import re
@@ -74,6 +73,19 @@ def fetch(url):
         return response.read()
 
 
+def resolve_main():
+    # Read the branch ref without consuming the GitHub REST API quota.
+    try:
+        result = subprocess.run(
+            ['git', '-c', 'credential.helper=', 'ls-remote', '--exit-code', REPOSITORY, 'refs/heads/main'],
+            env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'},
+            stdout=subprocess.PIPE, text=True, timeout=60, check=True,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise SystemExit('Could not read GenDev main via Git HTTPS. Check repository access and retry.') from error
+    return result.stdout.strip().partition('\t')[0]
+
+
 def write_new(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('xb') as output:
@@ -107,7 +119,7 @@ def install(root):
         if remote != REPOSITORY:
             raise SystemExit(f'Existing folder belongs to a different source: {root}')
     else:
-        revision = json.loads(fetch(f'https://api.github.com/repos/{PROJECT}/commits/main'))['sha']
+        revision = resolve_main()
     if not re.fullmatch(r'[0-9a-f]{40}', revision):
         raise SystemExit('Could not resolve a valid GenDev source commit.')
 
